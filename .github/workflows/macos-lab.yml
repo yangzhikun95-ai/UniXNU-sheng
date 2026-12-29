@@ -3,8 +3,6 @@ name: sheng macOS lab
 on:
   push:
     branches: [main]
-    paths:
-      - '.github/workflows/macos-lab.yml'
   workflow_dispatch:
     inputs:
       core_ref:
