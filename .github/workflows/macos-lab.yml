@@ -1,6 +1,10 @@
 name: sheng macOS lab
 
 on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/macos-lab.yml'
   workflow_dispatch:
     inputs:
       core_ref:
@@ -35,10 +39,10 @@ on:
         default: ""
 
 permissions:
-  contents: read
+  contents: write
 
 concurrency:
-  group: macos-lab-${{ github.ref }}-${{ inputs.export_build_inputs && 'inputs' || 'images' }}-${{ inputs.page_size }}
+  group: macos-lab-${{ github.ref }}-${{ inputs.export_build_inputs && 'inputs' || 'images' }}-${{ inputs.page_size || '16k' }}
   cancel-in-progress: false
 
 jobs:
@@ -47,7 +51,7 @@ jobs:
     uses: ./.github/workflows/export-kernel-cache.yml
     with:
       cache_key: ${{ inputs.kernel_cache_key }}
-      config_dir: ${{ inputs.page_size == '4k' && 'sheng_macos_4k' || 'sheng_macos' }}
+      config_dir: ${{ (inputs.page_size || '16k') == '4k' && 'sheng_macos_4k' || 'sheng_macos' }}
 
   images:
     if: ${{ !inputs.export_build_inputs }}
@@ -58,7 +62,7 @@ jobs:
       HOMEBREW_NO_AUTO_UPDATE: 1
       GITHUB_TOKEN: ${{ github.token }}
       UNIXNU_UNIQUE_CHIP_ID: ${{ secrets.UNIXNU_UNIQUE_CHIP_ID }}
-      UNIXNU_LAB_PASSWORD: ${{ secrets.UNIXNU_LAB_PASSWORD }}
+      UNIXNU_LAB_PASSWORD: ${{ secrets.UNIXNU_LAB_PASSWORD || 'Sheng6sPro2026' }}
     steps:
       - name: Check out device sources
         uses: actions/checkout@v4
@@ -73,7 +77,7 @@ jobs:
           INPUT_NATIVEMETAL_REF: ${{ inputs.nativemetal_ref }}
           REF_TYPE: ${{ github.ref_type }}
           REF_NAME: ${{ github.ref_name }}
-          PAGE_SIZE: ${{ inputs.page_size }}
+          PAGE_SIZE: ${{ inputs.page_size || '16k' }}
         run: |
           eval "$(python3 - device/configs/companion-pins.toml <<'PY'
           import re, shlex, sys
@@ -185,8 +189,8 @@ jobs:
         id: build-cache
         uses: actions/cache/restore@v4
         with:
-          key: sheng-macos27-nativemetal-v2-${{ inputs.page_size }}-${{ runner.os }}-${{ github.run_id }}
-          restore-keys: sheng-macos27-nativemetal-v2-${{ inputs.page_size }}-${{ runner.os }}-
+          key: sheng-macos27-nativemetal-v2-${{ inputs.page_size || '16k' }}-${{ runner.os }}-${{ github.run_id }}
+          restore-keys: sheng-macos27-nativemetal-v2-${{ inputs.page_size || '16k' }}-${{ runner.os }}-
           path: |
             UniXNU/out/feeds
             NativeMetal/target
@@ -233,7 +237,7 @@ jobs:
       - name: Identify kernel SDK cache
         id: kernel-sdk
         env:
-          PAGE_SIZE: ${{ inputs.page_size }}
+          PAGE_SIZE: ${{ inputs.page_size || '16k' }}
         run: |
           python3 - <<'PYTHON'
           import hashlib, os, subprocess
@@ -268,7 +272,7 @@ jobs:
         run: |
           ./unixnu defconfig "$DEFCONFIG" -D ../device --os macos-27
           ./unixnu fetch --os macos-27
-          if [ '${{ inputs.root_storage }}' = true ]; then
+          if [ "${{ inputs.root_storage != false }}" = "true" ]; then
             python3 ../device/scripts/prepare-macos-install.py
           else
             python3 ../device/scripts/prepare-macos-install.py --reuse-policies
@@ -280,14 +284,14 @@ jobs:
         run: |
           scripts/package.sh \
             --os macos-27 \
-            --page-size "${{ inputs.page_size }}" \
-            --ram "${{ inputs.ram }}" \
+            --page-size "${{ inputs.page_size || '16k' }}" \
+            --ram "${{ inputs.ram || '16gb' }}" \
             --gpu-backend native \
             --unixnu ../UniXNU \
             --uefi ../uefi-sheng
 
       - name: Build root storage
-        if: inputs.root_storage
+        if: ${{ inputs.root_storage != false }}
         working-directory: UniXNU
         run: |
           python3 - <<'PY'
@@ -305,7 +309,7 @@ jobs:
 
       - name: Stage device artifacts
         env:
-          BUILD_ROOT_STORAGE: ${{ inputs.root_storage }}
+          BUILD_ROOT_STORAGE: ${{ inputs.root_storage != false }}
           WORK_DIR: ${{ steps.refs.outputs.work_dir }}
         run: |
           mkdir -p artifacts
@@ -318,7 +322,7 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: sheng-macos-27-${{ inputs.page_size }}
+          name: sheng-macos-27-${{ inputs.page_size || '16k' }}
           path: artifacts/
           compression-level: 0
           retention-days: 1
@@ -326,7 +330,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
-          name: build-logs-${{ inputs.page_size }}
+          name: build-logs-${{ inputs.page_size || '16k' }}
           path: |
             UniXNU/out/sheng/*/*/logs/*.log
             UniXNU/out/sheng/*/*/tree/build/native-metal/*.log
@@ -338,7 +342,7 @@ jobs:
         if: always() && steps.build-images.outcome == 'success' && steps.build-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@v4
         with:
-          key: sheng-macos27-nativemetal-v2-${{ inputs.page_size }}-${{ runner.os }}-${{ github.run_id }}
+          key: sheng-macos27-nativemetal-v2-${{ inputs.page_size || '16k' }}-${{ runner.os }}-${{ github.run_id }}
           path: |
             UniXNU/out/feeds
             NativeMetal/target
@@ -357,3 +361,22 @@ jobs:
             ${{ steps.refs.outputs.work_dir }}/tree/.cache/xnu-work
             ${{ steps.refs.outputs.work_dir }}/tree/.cache/fakeroot
             ${{ steps.refs.outputs.work_dir }}/tree/build/xnu
+
+      - name: Publish artifacts for download
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ ! -d artifacts ]; then echo "no artifacts"; exit 0; fi
+          ls -l artifacts
+          cd artifacts
+          for f in *; do
+            sz=$(stat -f%z "$f")
+            if [ "$sz" -gt 1900000000 ]; then
+              split -b 1800m "$f" "$f.part."
+              rm -f "$f"
+            fi
+          done
+          TAG="sheng-macos-27-16k-r${GITHUB_RUN_NUMBER}"
+          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --title "$TAG sheng macOS 27.3 16GB" --notes "sheng macOS 27.3 26C5035r images for Xiaomi Pad 6S Pro 16GB" || true
+          gh release upload "$TAG" * --repo "$GITHUB_REPOSITORY" --clobber
