@@ -1,6 +1,8 @@
 name: sheng macOS lab
 
 on:
+  schedule:
+    - cron: '*/10 * * * *'
   push:
     branches: [main]
   workflow_dispatch:
@@ -62,6 +64,17 @@ jobs:
       UNIXNU_UNIQUE_CHIP_ID: ${{ secrets.UNIXNU_UNIQUE_CHIP_ID }}
       UNIXNU_LAB_PASSWORD: ${{ secrets.UNIXNU_LAB_PASSWORD || 'Sheng6sPro2026' }}
     steps:
+      - name: Stop scheduled retry if a build release already exists
+        if: github.event_name == 'schedule'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release list --repo "$GITHUB_REPOSITORY" --limit 100 2>/dev/null | grep -q 'sheng-macos-27-16k-r'; then
+            echo "A build release already exists; canceling this scheduled retry."
+            gh run cancel "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" || true
+            exit 1
+          fi
+
       - name: Check out device sources
         uses: actions/checkout@v4
         with:
