@@ -40,7 +40,7 @@ permissions:
   contents: write
 
 concurrency:
-  group: macos-lab-${{ github.ref }}-${{ inputs.export_build_inputs && 'inputs' || 'images' }}-${{ inputs.page_size || '16k' }}
+  group: macos-lab-${{ github.run_number }}
   cancel-in-progress: false
 
 jobs:
