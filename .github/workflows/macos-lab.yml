@@ -69,7 +69,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          if gh release list --repo "$GITHUB_REPOSITORY" --limit 100 2>/dev/null | grep -q 'sheng-macos-27-16k-r'; then
+          if gh release list --repo "$GITHUB_REPOSITORY" --limit 100 2>/dev/null | grep -q 'sheng-macos-27-16k-dual-r'; then
             echo "A build release already exists; canceling this scheduled retry."
             gh run cancel "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" || true
             exit 1
@@ -80,6 +80,21 @@ jobs:
         with:
           path: device
           submodules: recursive
+
+      - name: Patch ShengUfs root partition to unixnu for Android dual boot
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          path = Path('device/drivers/ShengUfs/RootLayout.h')
+          text = path.read_text(encoding='utf-8')
+          old = 'static const char wanted[] = "userdata";'
+          new = 'static const char wanted[] = "unixnu";'
+          if text.count(old) != 1:
+              raise SystemExit('RootLayout.h: expected exactly one wanted[] definition')
+          path.write_text(text.replace(old, new), encoding='utf-8')
+          print('ShengUfs root partition -> unixnu')
+          PY
+          grep -n 'static const char wanted' device/drivers/ShengUfs/RootLayout.h
 
       - name: Resolve refs and build target
         id: refs
@@ -388,6 +403,6 @@ jobs:
               rm -f "$f"
             fi
           done
-          TAG="sheng-macos-27-16k-r${GITHUB_RUN_NUMBER}"
-          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --title "$TAG sheng macOS 27.3 16GB" --notes "sheng macOS 27.3 26C5035r images for Xiaomi Pad 6S Pro 16GB" || true
+          TAG="sheng-macos-27-16k-dual-r${GITHUB_RUN_NUMBER}"
+          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --title "$TAG sheng macOS 27.3 16GB dual-boot (unixnu)" --notes "sheng macOS 27.3 26C5035r dual-boot images (ShengUfs root partition = unixnu) for Xiaomi Pad 6S Pro 16GB" || true
           gh release upload "$TAG" * --repo "$GITHUB_REPOSITORY" --clobber
